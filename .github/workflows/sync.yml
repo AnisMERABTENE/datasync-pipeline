@@ -1,0 +1,98 @@
+# DataSync Pipeline - Automated Sync Workflow
+#
+# Runs all ETL pipelines every 6 hours to keep data fresh.
+# Can also be triggered manually from the Actions tab.
+#
+# Secrets required:
+#   MONGODB_URI          - MongoDB Atlas connection string
+#   OPENWEATHER_API_KEY  - OpenWeatherMap free tier API key
+
+name: DataSync Pipeline
+
+on:
+  # Scheduled: every 6 hours
+  schedule:
+    - cron: '0 */6 * * *'
+
+  # Manual trigger from GitHub UI
+  workflow_dispatch:
+
+  # Run on push to main (for testing)
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'pipelines/**'
+      - 'package.json'
+
+jobs:
+  sync:
+    name: Run ETL Pipelines
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Run each pipeline independently so one failure doesn't block others
+
+      - name: Run HackerNews Pipeline
+        env:
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          DEFAULT_LOADER: json
+        run: node src/pipeline.js --pipeline pipelines/hackernews-top.yml
+        continue-on-error: true
+
+      - name: Run GitHub Trending Pipeline
+        env:
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          DEFAULT_LOADER: json
+        run: node src/pipeline.js --pipeline pipelines/github-trending.yml
+        continue-on-error: true
+
+      - name: Run Weather Pipeline
+        env:
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          OPENWEATHER_API_KEY: ${{ secrets.OPENWEATHER_API_KEY }}
+          DEFAULT_LOADER: json
+        run: node src/pipeline.js --pipeline pipelines/weather-cities.yml
+        continue-on-error: true
+
+      # Upload JSON output as artifact for debugging
+      - name: Upload sync results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sync-data-${{ github.run_number }}
+          path: data/*.json
+          retention-days: 7
+
+  test:
+    name: Run Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm test

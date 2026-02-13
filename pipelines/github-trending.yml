@@ -1,0 +1,64 @@
+# GitHub Trending Repositories Pipeline
+#
+# Scrapes the GitHub Trending page using Puppeteer to extract
+# the top trending repositories with their stats.
+#
+# Schedule: every 6 hours (trending list updates ~daily)
+# Fallback: JSON file in data/ if MongoDB is unavailable
+
+name: GitHub Trending Repos
+schedule: "0 */6 * * *"
+
+extract:
+  type: scraper
+  url: "https://github.com/trending"
+  waitSelector: "article.Box-row"
+  fields:
+    name:
+      selector: "h2 a"
+      attribute: "text"
+    description:
+      selector: "p.col-9"
+      attribute: "text"
+    language:
+      selector: "[itemprop='programmingLanguage']"
+      attribute: "text"
+    stars:
+      selector: "a[href$='/stargazers']"
+      attribute: "text"
+    forks:
+      selector: "a[href$='/forks']"
+      attribute: "text"
+    todayStars:
+      selector: "span.d-inline-block.float-sm-right"
+      attribute: "text"
+
+transform:
+  - type: clean
+    options:
+      dedupKey: name
+      requiredFields:
+        - name
+
+  - type: normalize
+    options:
+      fields:
+        stars: number
+        forks: number
+        todayStars: number
+      addTimestamp: true
+      addSource: "github-trending"
+
+  - type: validate
+    options:
+      schema: githubTrending
+
+load:
+  # Primary: MongoDB
+  - type: mongodb
+    collection: github_trending
+    upsertKey: name
+
+  # Backup: local JSON file
+  - type: json
+    filePath: data/github-trending.json

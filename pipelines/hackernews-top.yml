@@ -1,0 +1,51 @@
+# HackerNews Top Stories Pipeline
+#
+# Fetches the top 30 stories from the official HN API.
+# Uses batch mode: first fetches the list of story IDs,
+# then fetches each story's details individually.
+#
+# API docs: https://github.com/HackerNews/API
+# Schedule: every 2 hours (stories rotate frequently)
+# Fallback: JSON file in data/ if MongoDB is unavailable
+
+name: HackerNews Top Stories
+schedule: "0 */2 * * *"
+
+extract:
+  type: api
+  url: "https://hacker-news.firebaseio.com/v0/topstories.json"
+  # batch mode: the main URL returns an array of IDs,
+  # then each ID is fetched from the itemUrl template
+  batch: true
+  maxItems: 30
+  itemUrl: "https://hacker-news.firebaseio.com/v0/item/{id}.json"
+  timeout: 15000
+
+transform:
+  - type: clean
+    options:
+      dedupKey: id
+      requiredFields:
+        - title
+        - score
+
+  - type: normalize
+    options:
+      fields:
+        time: date
+        score: number
+        descendants: number
+      addTimestamp: true
+      addSource: "hackernews"
+
+  - type: validate
+    options:
+      schema: hackerNews
+
+load:
+  - type: mongodb
+    collection: hackernews_stories
+    upsertKey: id
+
+  - type: json
+    filePath: data/hackernews-top.json

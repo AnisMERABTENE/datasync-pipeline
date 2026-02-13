@@ -1,0 +1,59 @@
+# Weather Multi-Cities Pipeline
+#
+# Fetches current weather data from OpenWeatherMap API
+# for a list of cities. Uses the free tier (1000 calls/day).
+#
+# Requires OPENWEATHER_API_KEY in .env
+# API docs: https://openweathermap.org/current
+# Schedule: every 3 hours
+# Fallback: JSON file in data/ if MongoDB is unavailable
+
+name: Weather Multi-Cities
+schedule: "0 */3 * * *"
+
+extract:
+  type: api
+  # {city} is replaced for each city in the batch
+  url: "https://api.openweathermap.org/data/2.5/weather"
+  params:
+    appid: "${OPENWEATHER_API_KEY}"
+    units: metric
+  # List of cities to fetch weather for
+  cities:
+    - Paris
+    - London
+    - New York
+    - Alger
+    - Lisbonne
+  # Response path: extract the relevant data from the API response
+  responsePath: ""
+  timeout: 10000
+
+transform:
+  - type: clean
+    options:
+      requiredFields:
+        - city
+        - temp
+
+  - type: normalize
+    options:
+      fields:
+        temp: number
+        feels_like: number
+        humidity: number
+        wind_speed: number
+      addTimestamp: true
+      addSource: "openweathermap"
+
+  - type: validate
+    options:
+      schema: weather
+
+load:
+  - type: mongodb
+    collection: weather_data
+    upsertKey: city
+
+  - type: json
+    filePath: data/weather-cities.json
