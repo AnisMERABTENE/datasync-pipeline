@@ -17,13 +17,6 @@ on:
   # Manual trigger from GitHub UI
   workflow_dispatch:
 
-  # Run on push to main (for testing)
-  push:
-    branches: [main]
-    paths:
-      - 'src/**'
-      - 'pipelines/**'
-      - 'package.json'
 
 jobs:
   sync:
